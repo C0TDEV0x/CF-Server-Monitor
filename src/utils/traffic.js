@@ -41,3 +41,31 @@ export function getTrafficUsageBytes(rxMonthly, txMonthly, calcType) {
     default: return rx + tx; // total
   }
 }
+
+export function counter(value) {
+  const n = typeof value === 'string' && value.trim() ? Number(value) : value;
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+// The Worker and the live UI advance the same checkpoint. Quota adjustments
+// never contribute bytes. A clock correction alone is not evidence of a boot.
+export function advanceTraffic(previous, metrics, ts) {
+  if (!Number.isFinite(ts) || ts <= (previous?.ts ?? 0)) return previous;
+  const raw_rx = counter(metrics.net_rx);
+  const raw_tx = counter(metrics.net_tx);
+  if (raw_rx === null || raw_tx === null) return previous;
+  const month_rx = counter(metrics.net_rx_monthly) ?? previous?.month_rx ?? 0;
+  const month_tx = counter(metrics.net_tx_monthly) ?? previous?.month_tx ?? 0;
+  const boot = counter(metrics.boot_time) || previous?.boot || 0;
+  const next = { ts, raw_rx, raw_tx, month_rx, month_tx, boot, rx: 0, tx: 0 };
+  if (!previous) return next;
+
+  const reboot = boot > previous.ts && boot <= ts && previous.boot > 0;
+  // Replayed reports can have a newer timestamp but older counters in both
+  // directions. Do not lower the baseline and count the same bytes again.
+  if (!reboot && raw_rx < previous.raw_rx && raw_tx < previous.raw_tx &&
+      month_rx < previous.month_rx && month_tx < previous.month_tx) return previous;
+  next.rx = previous.rx + (reboot ? raw_rx : Math.max(0, raw_rx - previous.raw_rx));
+  next.tx = previous.tx + (reboot ? raw_tx : Math.max(0, raw_tx - previous.raw_tx));
+  return next;
+}

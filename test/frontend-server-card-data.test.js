@@ -1,25 +1,37 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createServer } from 'vite'
-import { getBillingPeriodTraffic } from '../src/frontend/utils/server.js'
+import { getLifetimeTraffic, liveTrafficFields } from '../src/frontend/utils/server.js'
 
-test('billing totals add visible monthly directions independently of quotas and uptime', () => {
-  const first = { net_rx_monthly: '700', net_tx_monthly: 120, traffic_calc_type: 'ul', net_rx: 700, net_tx: 120 }
-  const offline = { net_rx_monthly: 50, net_tx_monthly: '200', traffic_calc_type: 'max', last_updated: 0 }
-  const uncapped = { net_rx_monthly: 10, net_tx_monthly: 20, traffic_limit: null }
+test('lifetime totals include offline, uncapped and archived traffic independently of quota resets', () => {
+  const first = { traffic: { rx: 700, tx: 120 }, net_rx_monthly: 30, net_tx_monthly: 10, net_rx: 700, net_tx: 120 }
+  const offline = { traffic: { rx: 50, tx: 200 }, last_updated: 0 }
+  const uncapped = { traffic: { rx: 10, tx: 20 }, traffic_limit: null }
+  const archive = { rx: 5, tx: 6 }
   const visible = [first, offline, uncapped]
-  assert.deepEqual(getBillingPeriodTraffic(visible), { rx: 760, tx: 340 })
+  assert.deepEqual(getLifetimeTraffic(visible, archive), { rx: 765, tx: 346 })
   first.net_rx = first.net_tx = 0
-  assert.deepEqual(getBillingPeriodTraffic(visible), { rx: 760, tx: 340 })
-  assert.deepEqual(getBillingPeriodTraffic([first]), { rx: 700, tx: 120 })
   first.net_rx_monthly = first.net_tx_monthly = 0
-  assert.deepEqual(getBillingPeriodTraffic(visible), { rx: 60, tx: 220 })
+  assert.deepEqual(getLifetimeTraffic(visible, archive), { rx: 765, tx: 346 })
+  assert.deepEqual(getLifetimeTraffic([], archive), archive)
 })
 
-test('missing and invalid billing counters do not affect the other direction', () => {
-  assert.deepEqual(getBillingPeriodTraffic([]), { rx: 0, tx: 0 })
-  const rows = [{ net_rx_monthly: 12, net_tx_monthly: null }, {}, { net_rx_monthly: 'invalid', net_tx_monthly: '7' }]
-  assert.deepEqual(getBillingPeriodTraffic(rows), { rx: 12, tx: 7 })
+test('missing and invalid lifetime counters do not affect the other direction', () => {
+  assert.deepEqual(getLifetimeTraffic([]), { rx: 0, tx: 0 })
+  assert.equal(getLifetimeTraffic([], null), null)
+  const rows = [{ traffic: { rx: 12, tx: null } }, {}, { traffic: { rx: 'invalid', tx: '7' } }]
+  assert.deepEqual(getLifetimeTraffic(rows), { rx: 12, tx: 7 })
+})
+
+test('stale live replay cannot rewind a monthly reset or synthesize unavailable totals', () => {
+  const previous = { raw_rx: 3, raw_tx: 1, ts: 200, boot: 50, rx: 500, tx: 400, month_rx: 0, month_tx: 0 }
+  const old = { net_rx: 400, net_tx: 300, net_rx_monthly: 800, net_tx_monthly: 700 }
+  const stale = liveTrafficFields(previous, old, 150)
+  assert.equal(stale.traffic, previous)
+  assert.equal(stale.net_rx_monthly, 0)
+  assert.equal(stale.net_tx_monthly, 0)
+  assert.equal(liveTrafficFields(undefined, old, 300).traffic, undefined)
+  assert.deepEqual(liveTrafficFields(previous, { cpu: 40 }, 400), { traffic: previous })
 })
 
 const storage = new Map()
@@ -49,7 +61,7 @@ test('server card distinguishes no samples from a failed probe', async () => {
   })
 
   try {
-    const { useServerCardData } = await vite.ssrLoadModule('/src/frontend/composables/useServerCardData.js')
+    const { useServerCardData, getTrafficUsageBytes } = await vite.ssrLoadModule('/src/frontend/composables/useServerCardData.js')
     const { setLanguage } = await vite.ssrLoadModule('/src/frontend/utils/i18n.js')
     const makeCard = server => useServerCardData({
       server: {
@@ -65,6 +77,14 @@ test('server card distinguishes no samples from a failed probe', async () => {
       }
     })
 
+    const counters = { traffic: { rx: 4096, tx: 2048 }, net_rx: 0, net_tx: 0, net_rx_monthly: 80, net_tx_monthly: 40 }
+    const card = makeCard(counters)
+    assert.equal(card.totalRx.value, '4 KB')
+    assert.equal(card.totalTx.value, '2 KB')
+    for (const [traffic_calc_type, expected] of Object.entries({ dl: 80, ul: 40, max: 80, total: 120 })) {
+      assert.equal(getTrafficUsageBytes({ ...counters, traffic_calc_type }), expected)
+      assert.equal(getTrafficUsageBytes({ ...counters, traffic_calc_type, net_rx_monthly: 0, net_tx_monthly: 0 }), 0)
+    }
     const noSample = makeCard({ ping_ct: null, loss_ct: null })
     assert.equal(noSample.threeNetDetails.value[0].latestPing, null)
     assert.equal(noSample.formatPingValue(null, null), 'No samples')

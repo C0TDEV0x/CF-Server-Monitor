@@ -3,7 +3,9 @@ import { getLatestMetricsForAllServers } from '../database/schema.js';
 import { getAllServers, clearServersListCache } from '../utils/cache.js';
 import { clearAppearanceSettingsCache, isValidThemeOptions, isWssReportConfigured, isWssReportEnabled, normalizeBooleanSetting, normalizeDefaultLanguage, normalizeDisplayMode, normalizeExpireNotificationTime, normalizeExpireReminder, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, normalizeNotificationLanguage, normalizeNotificationTemplate, normalizeNotificationTimezone, normalizeNotificationWebhookBody, normalizeNotificationWebhookFormat, normalizeNotificationWebhookHeaders, normalizeNotificationWebhookMethod, normalizePreferredTheme, normalizeResourceAlertRules, normalizeTgNotify, normalizeWssReportHours, saveSiteOptions, saveAppearanceOptions, saveThemeOptions, validateAppPassword, validateUserAgent, SITE_FIELDS, APPEARANCE_FIELDS, IMPORTABLE_SITE_FIELDS, IMPORTABLE_APPEARANCE_FIELDS, loadSiteSettings, loadAppearanceOptions } from '../utils/settings.js';
 import { mergeMetricsIntoServer } from '../utils/metrics.js';
-import { normalizePctOrNull } from '../utils/traffic.js';
+import { advanceTraffic, normalizePctOrNull } from '../utils/traffic.js';
+import { readTraffic } from '../database/traffic.js';
+import { getRealtimeStateForServers } from './dashboard.js';
 import { verifyTurnstileToken, hashPassword } from '../utils/common.js';
 import { AppError, createSuccessResponse, createBadRequestResponse, createUnauthorizedResponse, createErrorResponse } from '../utils/errors.js';
 import { addServerColumns } from '../database/updateDatabase.js';
@@ -271,24 +273,32 @@ function buildDeleteServerStatements(db, id, flags) {
   return statements;
 }
 
-async function deleteServer(db, id, flags = null) {
-  const resolvedFlags = flags || await getHistoryForeignKeyFlags(db);
-  const statements = buildDeleteServerStatements(db, id, resolvedFlags);
-  for (const statement of statements) {
-    await statement.run();
-  }
-}
-
-async function batchDeleteServers(db, ids) {
-  // 外键检查与服务器数量无关，提到循环外只查一次。
-  const flags = await getHistoryForeignKeyFlags(db);
-  const statements = [];
+async function batchDeleteServers(env, ids) {
+  const db = env.DB;
+  const [flags, traffic, realtime] = await Promise.all([
+    getHistoryForeignKeyFlags(db), readTraffic(db, true), getRealtimeStateForServers(env, ids)
+  ]);
+  const reports = new Map(realtime.latestReportUpdates.map(u => [u.serverId, u.samples.at(-1)]));
+  let statements = [];
   for (const id of ids) {
-    statements.push(...buildDeleteServerStatements(db, id, flags));
+    const group = buildDeleteServerStatements(db, id, flags);
+    const last = reports.get(id);
+    const prev = traffic.live.get(id);
+    if (last && prev) {
+      const next = advanceTraffic(prev, last.data, last.ts);
+      // 仅补上尚未落库的末帧，不能覆盖另一请求写入的新计数。
+      if (next !== prev) group.unshift(db.prepare(
+        'UPDATE traffic_totals SET rx = ?, tx = ? WHERE server_id = ? AND ts = ?'
+      ).bind(next.rx, next.tx, id, prev.ts));
+    }
+    // 末帧、删除与匿名归档必须属于同一事务。
+    if (statements.length + group.length > DB_BATCH_STATEMENT_LIMIT) {
+      await db.batch(statements);
+      statements = [];
+    }
+    statements.push(...group);
   }
-  for (let offset = 0; offset < statements.length; offset += DB_BATCH_STATEMENT_LIMIT) {
-    await db.batch(statements.slice(offset, offset + DB_BATCH_STATEMENT_LIMIT));
-  }
+  if (statements.length) await db.batch(statements);
 }
 
 function getUtcTodayRange() {
@@ -1144,7 +1154,7 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
         return createBadRequestResponse('invalidServerId');
       }
       
-      await deleteServer(env.DB, id);
+      await batchDeleteServers(env, [id]);
       
       clearServersListCache();
       
@@ -1294,7 +1304,7 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
         }
       }
       
-      await batchDeleteServers(env.DB, ids);
+      await batchDeleteServers(env, ids);
       
       clearServersListCache();
       

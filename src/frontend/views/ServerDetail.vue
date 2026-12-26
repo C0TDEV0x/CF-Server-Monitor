@@ -82,17 +82,18 @@
         </div>
         <div class="sysinfo-item">
           <span class="sysinfo-label">🌐 {{ trans.totalTraffic }}</span>
-          <span class="sysinfo-value sysinfo-small">↓ {{ formatBytes(server.net_rx) }} / ↑ {{ formatBytes(server.net_tx) }}</span>
+          <span v-if="server.traffic" class="sysinfo-value sysinfo-small">↓ {{ formatBytes(server.traffic.rx) }} / ↑ {{ formatBytes(server.traffic.tx) }}</span>
+          <span v-else class="sysinfo-value sysinfo-small">—</span>
         </div>
         <div class="sysinfo-item">
           <span class="sysinfo-label">⚡ {{ trans.realtimeSpeed }}</span>
           <span class="sysinfo-value sysinfo-small">↓ {{ formatBytes(server.net_in_speed) }}/s / ↑ {{ formatBytes(server.net_out_speed) }}/s</span>
         </div>
-        <div class="sysinfo-item" v-if="server.net_rx_monthly">
+        <div class="sysinfo-item" v-if="server.net_rx_monthly != null">
           <span class="sysinfo-label">📊 {{ trans.monthlyTraffic }}</span>
           <span class="sysinfo-value sysinfo-small">↓ {{ formatBytes(server.net_rx_monthly) }} / ↑ {{ formatBytes(server.net_tx_monthly) }}</span>
         </div>
-        <div class="sysinfo-item" v-if="server.net_rx_monthly">
+        <div class="sysinfo-item" v-if="server.net_rx_monthly != null">
           <span class="sysinfo-label">📦 {{ trans.monthlyTrafficLimit }}</span>
           <span class="sysinfo-value sysinfo-small">
             {{ formatBytes(trafficUsageBytes) }}
@@ -412,7 +413,7 @@ import { t, useTranslation } from '../utils/i18n'
 import { CHART, HISTORY } from '../utils/constants'
 import { formatDateTime, normalizeTimestamp as normalizeMetricTimestamp } from '../utils/time.js'
 import useTheme from '../composables/useTheme'
-import { isDisabledProbeMetric } from '../utils/server.js'
+import { isDisabledProbeMetric, liveTrafficFields } from '../utils/server.js'
 import { resolvePlaybackCursor } from '../utils/playback.js'
 import { applyMikusThemeOptions } from '../utils/themeOptions.js'
 
@@ -1533,7 +1534,7 @@ const appendDataToChart = (chart, datasetIndex, timestamp, value, isPing = false
   chart.update('none')
 }
 
-const STATIC_FIELDS = ['id', 'name', 'region', 'arch', 'os', 'kernel_version', 'cpu_info', 'cpu_cores', 'gpu_info', 'expire_date', 'server_group', 'traffic_limit', 'net_rx_monthly', 'net_tx_monthly', 'boot_time', 'timestamp', 'ip_v4', 'ip_v6']
+const STATIC_FIELDS = ['id', 'name', 'region', 'arch', 'os', 'kernel_version', 'cpu_info', 'cpu_cores', 'gpu_info', 'expire_date', 'server_group', 'traffic_limit', 'traffic', 'timestamp', 'ip_v4', 'ip_v6']
 const REALTIME_SAMPLE_FIELDS = new Set([
   'cpu', 'ram_total', 'ram_used', 'swap_total', 'swap_used',
   'net_in_speed', 'net_out_speed', 'disk'
@@ -1776,6 +1777,7 @@ const fetchCurrentStatus = async (incomingData, options = {}) => {
         }
         newServer[key] = data[key]
       }
+      Object.assign(newServer, liveTrafficFields(server.value.traffic, data, data.sample_timestamp))
       server.value = newServer
     } else {
       config.value = data.sysConfig || null

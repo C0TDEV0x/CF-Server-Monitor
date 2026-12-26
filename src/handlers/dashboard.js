@@ -1,5 +1,6 @@
 import { checkAuth, hasAppPasswordAccess, simpleAuthResponse } from '../middleware/auth.js';
 import { getDashboardLatencyHistory, getLatestMetrics, getLatestMetricsForAllServers } from '../database/schema.js';
+import { readTraffic } from '../database/traffic.js';
 import { getAllServers, getServerDetail } from '../utils/cache.js';
 import { mergeMetricsIntoServer, coerceNumericMetricFields } from '../utils/metrics.js';
 import { normalizeLongHistoryPoints } from '../utils/settings.js';
@@ -61,6 +62,21 @@ function withoutPrivateServerFields(server) {
   delete item.note;
   delete item.auto_update;
   return normalizePublicIpFields(item);
+}
+
+function attachTraffic(server, traffic) {
+  const row = traffic?.live.get(server.id);
+  server.traffic = row;
+  // On weekly rotation the new history table can be empty for one report.
+  if (row && row.ts >= (server.last_updated || 0)) {
+    server.net_rx_monthly = row.month_rx;
+    server.net_tx_monthly = row.month_tx;
+  }
+}
+
+function trafficUnavailable(error) {
+  console.error('[Traffic] Checkpoint unavailable:', error.message);
+  return null;
 }
 
 function normalizeLatestReportSample(sample) {
@@ -151,7 +167,7 @@ function mergeLatestReportUpdates(serverIds, durableUpdates, workerUpdates) {
     .filter(Boolean);
 }
 
-async function getRealtimeStateForServers(env, serverIds) {
+export async function getRealtimeStateForServers(env, serverIds) {
   const normalizedServerIds = Array.from(new Set(
     (Array.isArray(serverIds) ? serverIds : [])
       .map(serverId => String(serverId || '').trim())
@@ -196,11 +212,14 @@ export async function handleServerAPI(request, env, sys) {
   const server = await getServerDetail(env.DB, id, canViewPrivate);
   if (!server) return createNotFoundResponse('Server not found');
   
-  const [latestMetrics, realtimeState] = await Promise.all([
+  const [latestMetrics, realtimeState, traffic] = await Promise.all([
     getLatestMetrics(env.DB, id, server),
-    getRealtimeStateForServers(env, [id])
+    getRealtimeStateForServers(env, [id]),
+    readTraffic(env.DB, canViewPrivate, id).catch(trafficUnavailable)
   ]);
+  if (traffic && !traffic.live.has(id)) return createNotFoundResponse('Server not found');
   mergeMetricsIntoServer(server, latestMetrics);
+  attachTraffic(server, traffic);
   server.latestReportUpdates = realtimeState.latestReportUpdates;
   server.sysConfig = {
     long_history_points: Number(normalizeLongHistoryPoints(sys.long_history_points))
@@ -218,7 +237,11 @@ export async function handleServersAPI(request, env, sys) {
   }
   markFrontendRealtimeActive();
   
-  const results = (await getAllServers(env.DB, canViewPrivate)).map(withoutPrivateServerFields);
+  const [servers, traffic] = await Promise.all([
+    getAllServers(env.DB, canViewPrivate),
+    readTraffic(env.DB, canViewPrivate).catch(trafficUnavailable)
+  ]);
+  const results = servers.filter(s => !traffic || traffic.live.has(s.id)).map(withoutPrivateServerFields);
   const shouldIncludeLatencyHistory = sys.show_three_net_details === 'true';
   
   const serverIds = results.map(server => server.id).filter(Boolean);
@@ -245,6 +268,7 @@ export async function handleServersAPI(request, env, sys) {
       isOnline = (now - latestMetrics.timestamp) < 300000;
       mergeMetricsIntoServer(server, latestMetrics);
     }
+    attachTraffic(server, traffic);
     normalizePublicIpFields(server);
     
     if (isOnline) {
@@ -266,6 +290,7 @@ export async function handleServersAPI(request, env, sys) {
 
   const data = {
     servers: results,
+    trafficArchive: traffic?.archive ?? null,
     latestReportUpdates: realtimeState.latestReportUpdates,
     stats: {
       total: results.length,

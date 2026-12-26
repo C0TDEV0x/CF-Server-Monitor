@@ -66,6 +66,7 @@ export const HISTORY_METRIC_AGGREGATION_POLICY = Object.freeze({
 });
 
 export const BROADCAST_DELETE_FIELDS = Object.freeze([
+  'traffic',
   'id',
   'name',
   'region',

@@ -53,6 +53,11 @@ function createDashboardDb(servers) {
         return null;
       },
       async all() {
+        if (text.includes("name IN ('traffic_totals'")) return { results: [{ name: 'traffic_totals' }] };
+        if (text.includes('LEFT JOIN traffic_totals')) {
+          return { results: servers.filter(s => statement.args[0] || !s.is_hidden).map(s => ({ id: s.id })) };
+        }
+        if (text.includes('FROM traffic_archive')) return { results: [{ rx: statement.args[0] ? 10 : 2, tx: 5 }] };
         if (/^SELECT \* FROM servers ORDER BY sort_order ASC$/.test(text)) {
           return { results: servers.map(server => ({ ...server })) };
         }
@@ -65,7 +70,7 @@ function createDashboardDb(servers) {
     return statement;
   }
 
-  return { prepare, batch: async () => [] };
+  return { prepare, batch: statements => Promise.all(statements.map(s => s.all())) };
 }
 
 // 保存设置只需要 site_options 的读改写。
@@ -195,7 +200,9 @@ test('公开站点：带 App 口令时列表包含隐藏服务器，无口令时
 
   const publicList = await handleServersAPI(createRequest('/api/servers'), env, sys);
   assert.equal(publicList.status, 200);
-  assert.deepEqual((await publicList.json()).servers.map(server => server.id), ['visible-1']);
+  const publicData = await publicList.json();
+  assert.deepEqual(publicData.servers.map(server => server.id), ['visible-1']);
+  assert.deepEqual(publicData.trafficArchive, { rx: 2, tx: 5 });
 
   const appList = await handleServersAPI(
     createRequest('/api/servers', { [APP_PASSWORD_HEADER]: APP_PASSWORD }),
@@ -203,7 +210,9 @@ test('公开站点：带 App 口令时列表包含隐藏服务器，无口令时
     sys
   );
   assert.equal(appList.status, 200);
-  assert.deepEqual((await appList.json()).servers.map(server => server.id).sort(), ['hidden-1', 'visible-1']);
+  const appData = await appList.json();
+  assert.deepEqual(appData.servers.map(server => server.id).sort(), ['hidden-1', 'visible-1']);
+  assert.deepEqual(appData.trafficArchive, { rx: 10, tx: 5 });
 });
 
 test('save_settings 会校验并落库 app_password，非法长度直接拒绝', async () => {

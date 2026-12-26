@@ -339,6 +339,7 @@ export const fetchServersAll = async () => {
 
 const createEmptyMergedData = () => ({
   servers: [],
+  trafficArchive: { rx: 0, tx: 0 },
   latestReportUpdates: [],
   stats: { total: 0, online: 0, offline: 0, globalNetRx: 0, globalNetTx: 0, globalSpeedIn: 0, globalSpeedOut: 0 },
   regionStats: {},
@@ -373,6 +374,12 @@ const mergeSiteResult = (mergedData, { data, error, baseUrl }, multiSite, localT
     mergedData.latestReportUpdates.push({ ...update, source: baseUrl })
   }
 
+  if (!data.trafficArchive) {
+    mergedData.trafficArchive = null
+  } else if (mergedData.trafficArchive) {
+    mergedData.trafficArchive.rx += data.trafficArchive.rx
+    mergedData.trafficArchive.tx += data.trafficArchive.tx
+  }
   if (data.stats) {
     mergedData.stats.total += data.stats.total || 0
     mergedData.stats.online += data.stats.online || 0

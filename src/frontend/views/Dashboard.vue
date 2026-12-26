@@ -142,16 +142,15 @@
           <span class="stat-sep">|</span>
           <span>↑ {{ formatBytes(stats.globalNetTx) }}</span>
         </div>
-        <small class="stat-hint">{{ trans.all }} · {{ trans.currentNetworkHint }}</small>
       </div>
       <div class="stat-item">
-        <div class="stat-label">{{ trans.billingPeriodTraffic }}</div>
-        <div class="stat-main-value stat-main-value-sm">
-          <span>↓ {{ formatBytes(billingTraffic.rx) }}</span>
+        <div class="stat-label">{{ trans.lifetimeTraffic }}</div>
+        <div v-if="lifetimeTraffic" class="stat-main-value stat-main-value-sm">
+          <span>↓ {{ formatBytes(lifetimeTraffic.rx) }}</span>
           <span class="stat-sep">|</span>
-          <span>↑ {{ formatBytes(billingTraffic.tx) }}</span>
+          <span>↑ {{ formatBytes(lifetimeTraffic.tx) }}</span>
         </div>
-        <small class="stat-hint">{{ currentFilter === 'all' ? trans.all : getFilterLabel(currentFilter) }} · {{ trans.billingPeriodHint }}</small>
+        <div v-else class="stat-main-value stat-main-value-sm">—</div>
       </div>
       <div
         v-if="sysConfig.show_price"
@@ -394,7 +393,7 @@ import { getTitle, hasMultipleApiBases, getApiBases, getPublicAssetUrl } from '.
 import { currentLang, useTranslation } from '../utils/i18n.js'
 import { TIME, DEFAULT_SITE_TITLE, STORAGE, LATENCY_WINDOW } from '../utils/constants'
 import { normalizeTimestamp as normalizeMetricTimestamp } from '../utils/time.js'
-import { getBillingPeriodTraffic } from '../utils/server.js'
+import { getLifetimeTraffic, liveTrafficFields } from '../utils/server.js'
 import { normalizeDashboardView, normalizeDisplayMode, resolveDisplayMode } from '../utils/displayMode.js'
 import { getPlaybackElapsedMs, resolvePlaybackCursor } from '../utils/playback.js'
 import { getMikusAssetUrl, isMikusThemeEnabled, normalizeThemeOptions, setMikusThemeClass } from '../utils/themeOptions.js'
@@ -659,7 +658,8 @@ const filteredServers = computed(() => {
   return servers.value.filter(s => (s.region || 'xx').toLowerCase() === currentFilter.value)
 })
 
-const billingTraffic = computed(() => getBillingPeriodTraffic(filteredServers.value))
+const trafficArchive = ref(null)
+const lifetimeTraffic = computed(() => getLifetimeTraffic(servers.value, trafficArchive.value))
 
 const groupedServers = computed(() => {
   const groups = {}
@@ -888,6 +888,7 @@ const applyServerSample = (serverId, data, sampleTs, displayTs, reportTs = null)
   const nextReportTs = normalizeMetricTimestamp(reportTs, currentReportTs || now.value)
   const merged = withDisplayTiming({
     ...data,
+    ...liveTrafficFields(existing?.traffic, data, sampleTs),
     id: serverId,
     report_timestamp: nextReportTs,
     last_updated: nextReportTs,
@@ -1024,6 +1025,7 @@ const refreshData = async () => {
           ? data.servers
           : Object.entries(data.latestMetricsMap || {}).map(([id, metrics]) => ({ id, ...metrics }))
 
+        trafficArchive.value = data.trafficArchive
         servers.value = mergeServersIntoList(rawServers)
         recomputeStats(now.value)
 
@@ -1070,6 +1072,7 @@ const refreshData = async () => {
       ? data.servers
       : Object.entries(data.latestMetricsMap || {}).map(([id, metrics]) => ({ id, ...metrics }))
 
+    trafficArchive.value = data.trafficArchive
     servers.value = mergeServersIntoList(rawServers)
     replayLatestReportUpdates(data)
     recomputeStats(now.value)

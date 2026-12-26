@@ -13,6 +13,7 @@
 // - Agent 上报连接使用标准 WebSocket API，避免高频指标消息计为 hibernation wakeup。
 
 import { saveMetricsHistory } from '../database/schema.js';
+import { saveTraffic } from '../database/traffic.js';
 import { evaluateTrafficAlert } from '../services/notification.js';
 import { ensureServerOptimization } from '../database/indexOptimization.js';
 import { getServerDetail, clearServerDetailCache } from '../utils/cache.js';
@@ -513,6 +514,14 @@ export class MetricsBroadcaster {
       cleaned = true;
       this.standardAgentWebSocketCount = Math.max(0, this.standardAgentWebSocketCount - 1);
       this.standardAgentWebSockets.delete(ws);
+      // A shutdown can fall between history writes. Keep the last received
+      // counters without adding a history row or polling the Agent.
+      const { authenticated, serverId, historyPartitionId } = session.attachment;
+      const last = this.latestReportUpdates.get(serverId)?.samples.at(-1);
+      if (authenticated && historyPartitionId && last?.payload) {
+        this.state.waitUntil(saveTraffic(this.env.DB, serverId, historyPartitionId, last.payload, last.ts)
+          .catch(error => console.error('[Traffic] Disconnect checkpoint failed:', error.message)));
+      }
     };
 
     server.addEventListener('message', event => {

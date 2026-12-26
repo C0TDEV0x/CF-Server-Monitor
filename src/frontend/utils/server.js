@@ -1,12 +1,23 @@
+import { advanceTraffic } from '../../utils/traffic.js';
+
 export function isDisabledProbeMetric(value) {
   return value === false || value === 'false';
 }
 
-export function getBillingPeriodTraffic(servers) {
-  let rx = 0, tx = 0;
+export function liveTrafficFields(previous, metrics, ts) {
+  // Undefined means the ledger was unavailable. Null is a newly registered machine.
+  if (previous === undefined) return { traffic: previous };
+  const traffic = advanceTraffic(previous, metrics, ts);
+  if (!traffic || metrics.net_rx == null || metrics.net_tx == null) return { traffic };
+  return { traffic, net_rx_monthly: traffic.month_rx, net_tx_monthly: traffic.month_tx };
+}
+
+export function getLifetimeTraffic(servers, archive = { rx: 0, tx: 0 }) {
+  if (!archive) return null;
+  let { rx, tx } = archive;
   for (const server of servers) {
-    const down = Number(server.net_rx_monthly);
-    const up = Number(server.net_tx_monthly);
+    const down = Number(server.traffic?.rx);
+    const up = Number(server.traffic?.tx);
     if (Number.isFinite(down) && down > 0) rx += down;
     if (Number.isFinite(up) && up > 0) tx += up;
   }

@@ -3,6 +3,7 @@ import { saveSiteOptions, debug, normalizeLongHistoryPoints, DEFAULT_LONG_HISTOR
 import { attachDiskMetricsObject, flattenDiskMetrics, isDisabledProbeMetric, normalizeProbeMetricRow } from '../utils/metrics.js';
 import { ensureServerOptimization, buildHistoryId, getServerHistoryInfo, getHistoryIdRange } from './indexOptimization.js';
 import { addHistoryColumns } from './updateDatabase.js';
+import { ensureTraffic, saveTraffic } from './traffic.js';
 import {
   buildSparseHistoryQuery,
   shouldUseSparseHistorySampling
@@ -119,6 +120,7 @@ export async function initDatabase(db) {
 
     // 确保 metrics_history 表存在（主键 id 已编码分区与时间，无需二级索引）
     await db.prepare(createHistoryTableSql('metrics_history')).run();
+    await ensureTraffic(db);
 
     debug('✅ 数据库初始化完成');
     dbInitialized = true;
@@ -674,6 +676,12 @@ export async function saveMetricsHistory(db, serverId, historyPartitionId, metri
     parseFloat(metrics.net_rx_monthly) || 0,
     parseFloat(metrics.net_tx_monthly) || 0
     ).run();
+    // Only checkpoint at the normal history cadence, never on every WS frame.
+    try {
+      await saveTraffic(db, serverId, historyPartitionId, metrics, now);
+    } catch (error) {
+      console.error('[Traffic] Failed to persist checkpoint:', error.message);
+    }
   };
 
   try {

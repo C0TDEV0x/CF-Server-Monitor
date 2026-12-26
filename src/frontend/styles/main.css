@@ -869,13 +869,6 @@ body::before {
     overflow-wrap: anywhere;
 }
 
-.stat-hint {
-    color: var(--text-secondary);
-    font-size: 12px;
-    line-height: 1.5;
-    margin-top: 4px;
-}
-
 .stat-label {
     color: var(--icon-color);
     text-transform: uppercase;
@@ -1555,6 +1548,7 @@ body::before {
 /* Ping row — ring card */
 .server-card-ping-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     margin-top: 12px;
@@ -1566,7 +1560,8 @@ body::before {
     align-items: center;
     gap: 4px;
     font-size: 12px;
-    white-space: nowrap;
+    max-width: 100%;
+    overflow-wrap: anywhere;
 }
 
 .server-card-ping-label {
@@ -5199,6 +5194,36 @@ body.mikus-theme .mikus-stats-mascot-img {
     }
 }
 
+@media (max-width: 400px) {
+    .terminal-header {
+        padding-inline: 8px;
+    }
+
+    .terminal-header .terminal-header-controls {
+        gap: 4px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+
+    .terminal-header .admin-link-header {
+        padding-inline: 6px;
+    }
+
+    .view-toggle .toggle-btn {
+        flex: 1 1 0;
+        min-width: 0;
+        padding-inline: 3px;
+        letter-spacing: 0;
+        overflow-wrap: anywhere;
+    }
+}
+
+@media (max-width: 350px) {
+    .terminal-header .terminal-dots {
+        display: none;
+    }
+}
+
 /* Mobile */
 @media (max-width: 768px) {
     .container {
@@ -5350,7 +5375,32 @@ body.mikus-theme .mikus-stats-mascot-img {
     }
 
     .servers-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .server-card-ring .server-identity,
+    .server-card-ring .server-meta,
+    .server-card-network-label {
+        overflow-wrap: anywhere;
+    }
+
+    .server-card-ring .card-meta-tooltip {
+        min-width: 0;
+        width: max-content;
+        max-width: 50vw;
+        white-space: normal;
+    }
+
+    .server-card-ring .server-meta,
+    .server-card-ring .card-meta,
+    .server-card-limit-header {
+        flex-wrap: wrap;
+        row-gap: 4px;
+    }
+
+    .server-card-limit-header > span:last-child {
+        margin-left: auto;
+        text-align: right;
     }
 
     .global-stats {

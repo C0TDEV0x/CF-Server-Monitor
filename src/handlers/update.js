@@ -1,4 +1,5 @@
 import { saveMetricsHistory } from '../database/schema.js';
+import { counter } from '../utils/traffic.js';
 import { getServerDetail, clearServerDetailCache, patchServerDetailCache } from '../utils/cache.js';
 import { evaluateTrafficAlert } from '../services/notification.js';
 import {
@@ -346,11 +347,11 @@ export function toBroadcastSamples(id, samples, regionCode, agentVersion = '', r
     });
     const filtered = Object.assign({}, payload);
     BROADCAST_DELETE_FIELDS.forEach(field => delete filtered[field]);
-    // 月量每批只随最后一个样本发送，缺失时保留页面已有的累计值。
-    for (const field of ['net_rx_monthly', 'net_tx_monthly']) {
-      const raw = metrics[field];
-      const value = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
-      if (Number.isFinite(value) && value >= 0) filtered[field] = value;
+    // 仅末帧携带完整计数。缺失值不能被转成网卡归零。
+    for (const field of ['net_rx', 'net_tx', 'net_rx_monthly', 'net_tx_monthly', 'boot_time']) {
+      const value = counter(metrics[field]);
+      if (value !== null) filtered[field] = value;
+      else delete filtered[field];
     }
     filtered.sample_timestamp = sample.ts;
     return { ts: sample.ts, payload: filtered };
