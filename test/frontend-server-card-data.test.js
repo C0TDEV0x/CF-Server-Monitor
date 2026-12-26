@@ -1,6 +1,26 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createServer } from 'vite'
+import { getBillingPeriodTraffic } from '../src/frontend/utils/server.js'
+
+test('billing totals add visible monthly directions independently of quotas and uptime', () => {
+  const first = { net_rx_monthly: '700', net_tx_monthly: 120, traffic_calc_type: 'ul', net_rx: 700, net_tx: 120 }
+  const offline = { net_rx_monthly: 50, net_tx_monthly: '200', traffic_calc_type: 'max', last_updated: 0 }
+  const uncapped = { net_rx_monthly: 10, net_tx_monthly: 20, traffic_limit: null }
+  const visible = [first, offline, uncapped]
+  assert.deepEqual(getBillingPeriodTraffic(visible), { rx: 760, tx: 340 })
+  first.net_rx = first.net_tx = 0
+  assert.deepEqual(getBillingPeriodTraffic(visible), { rx: 760, tx: 340 })
+  assert.deepEqual(getBillingPeriodTraffic([first]), { rx: 700, tx: 120 })
+  first.net_rx_monthly = first.net_tx_monthly = 0
+  assert.deepEqual(getBillingPeriodTraffic(visible), { rx: 60, tx: 220 })
+})
+
+test('missing and invalid billing counters do not affect the other direction', () => {
+  assert.deepEqual(getBillingPeriodTraffic([]), { rx: 0, tx: 0 })
+  const rows = [{ net_rx_monthly: 12, net_tx_monthly: null }, {}, { net_rx_monthly: 'invalid', net_tx_monthly: '7' }]
+  assert.deepEqual(getBillingPeriodTraffic(rows), { rx: 12, tx: 7 })
+})
 
 const storage = new Map()
 globalThis.localStorage = {

@@ -2,6 +2,17 @@ export function isDisabledProbeMetric(value) {
   return value === false || value === 'false';
 }
 
+export function getBillingPeriodTraffic(servers) {
+  let rx = 0, tx = 0;
+  for (const server of servers) {
+    const down = Number(server.net_rx_monthly);
+    const up = Number(server.net_tx_monthly);
+    if (Number.isFinite(down) && down > 0) rx += down;
+    if (Number.isFinite(up) && up > 0) tx += up;
+  }
+  return { rx, tx };
+}
+
 export const BILLING_CYCLES = Object.freeze([
   { value: 'week', days: 7, labelZh: '周', labelEn: 'Weekly', shortLabelZh: '周', shortLabelEn: 'W', labelEs: 'Semanal', shortLabelEs: 'sem', labelZhTw: '週', shortLabelZhTw: '週' },
   { value: 'month', months: 1, labelZh: '月', labelEn: 'Monthly', shortLabelZh: '月', shortLabelEn: 'M', labelEs: 'Mensual', shortLabelEs: 'mes', labelZhTw: '月', shortLabelZhTw: '月' },

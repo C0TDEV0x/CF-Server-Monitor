@@ -346,6 +346,12 @@ export function toBroadcastSamples(id, samples, regionCode, agentVersion = '', r
     });
     const filtered = Object.assign({}, payload);
     BROADCAST_DELETE_FIELDS.forEach(field => delete filtered[field]);
+    // 月量每批只随最后一个样本发送，缺失时保留页面已有的累计值。
+    for (const field of ['net_rx_monthly', 'net_tx_monthly']) {
+      const raw = metrics[field];
+      const value = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+      if (Number.isFinite(value) && value >= 0) filtered[field] = value;
+    }
     filtered.sample_timestamp = sample.ts;
     return { ts: sample.ts, payload: filtered };
   });

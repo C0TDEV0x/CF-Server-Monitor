@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MetricsBroadcaster } from '../src/durable/MetricsBroadcaster.js';
+import { toBroadcastSamples } from '../src/handlers/update.js';
 
 globalThis.WebSocketRequestResponsePair = class {};
 
@@ -20,6 +21,39 @@ function fixture(sockets, readIds = () => ['visible']) {
 }
 
 const updates = ['visible', 'hidden'].map(serverId => ({ serverId, samples: [{ ts: 1000, data: { cpu: 10 } }] }));
+
+test('only visible servers deliver monthly counters once per report, including a reset', async () => {
+  const all = socket({ scope: 'all', serverIds: ['visible', 'hidden'] });
+  const batch = ['visible', 'hidden'].map(serverId => ({
+    serverId,
+    samples: toBroadcastSamples(serverId, [
+      { ts: 1000, metrics: { net_rx_monthly: 123 } },
+      { ts: 2000, metrics: { net_tx_monthly: '0' } }
+    ], 'xx', '', { net_rx_monthly: serverId === 'visible' ? '456' : '789', ip_v4: '192.0.2.1', traffic_limit: 10 })
+  }));
+  await fixture([all])._broadcastBatch(batch);
+  const delivered = all.messages[0].updates;
+  assert.deepEqual(delivered.map(item => item.serverId), ['visible']);
+  const [first, last] = delivered[0].samples;
+  assert.equal(first.payload.net_rx_monthly, undefined);
+  assert.equal(last.payload.net_rx_monthly, 456);
+  assert.equal(last.payload.net_tx_monthly, 0);
+  assert.equal(last.payload.ip_v4, undefined);
+  assert.equal(last.payload.traffic_limit, undefined);
+});
+
+test('partial or invalid reports do not reset monthly counters', () => {
+  for (const metrics of [
+    {},
+    { net_rx_monthly: null, net_tx_monthly: '' },
+    { net_rx_monthly: -1, net_tx_monthly: 'bad' },
+    { net_rx_monthly: ' ', net_tx_monthly: true }
+  ]) {
+    const [{ payload }] = toBroadcastSamples('visible', [{ ts: 1000, metrics }], 'xx');
+    assert.equal(Object.hasOwn(payload, 'net_rx_monthly'), false);
+    assert.equal(Object.hasOwn(payload, 'net_tx_monthly'), false);
+  }
+});
 
 test('public realtime filters hidden IDs for direct and all subscriptions', async () => {
   const direct = socket({ scope: 'hidden', serverIds: [] });

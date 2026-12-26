@@ -128,20 +128,30 @@
         </div>
       </div>
       <div class="stat-item">
-        <div class="stat-label">{{ trans.totalTraffic }}</div>
-        <div class="stat-main-value stat-main-value-sm">
-          <span>↓ {{ formatBytes(stats.globalNetRx) }}</span>
-          <span class="stat-sep">|</span>
-          <span>↑ {{ formatBytes(stats.globalNetTx) }}</span>
-        </div>
-      </div>
-      <div class="stat-item" :class="{ 'stat-item-full': !sysConfig.show_price }">
         <div class="stat-label">{{ trans.realtimeSpeed }}</div>
         <div class="stat-main-value stat-main-value-sm">
           <span class="stat-net-down-color">↓ {{ formatBytes(stats.globalSpeedIn) }}/s</span>
           <span class="stat-sep">|</span>
           <span class="stat-net-up-color">↑ {{ formatBytes(stats.globalSpeedOut) }}/s</span>
         </div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-label">{{ trans.currentNetworkTotal }}</div>
+        <div class="stat-main-value stat-main-value-sm">
+          <span>↓ {{ formatBytes(stats.globalNetRx) }}</span>
+          <span class="stat-sep">|</span>
+          <span>↑ {{ formatBytes(stats.globalNetTx) }}</span>
+        </div>
+        <small class="stat-hint">{{ trans.all }} · {{ trans.currentNetworkHint }}</small>
+      </div>
+      <div class="stat-item">
+        <div class="stat-label">{{ trans.billingPeriodTraffic }}</div>
+        <div class="stat-main-value stat-main-value-sm">
+          <span>↓ {{ formatBytes(billingTraffic.rx) }}</span>
+          <span class="stat-sep">|</span>
+          <span>↑ {{ formatBytes(billingTraffic.tx) }}</span>
+        </div>
+        <small class="stat-hint">{{ currentFilter === 'all' ? trans.all : getFilterLabel(currentFilter) }} · {{ trans.billingPeriodHint }}</small>
       </div>
       <div
         v-if="sysConfig.show_price"
@@ -384,6 +394,7 @@ import { getTitle, hasMultipleApiBases, getApiBases, getPublicAssetUrl } from '.
 import { currentLang, useTranslation } from '../utils/i18n.js'
 import { TIME, DEFAULT_SITE_TITLE, STORAGE, LATENCY_WINDOW } from '../utils/constants'
 import { normalizeTimestamp as normalizeMetricTimestamp } from '../utils/time.js'
+import { getBillingPeriodTraffic } from '../utils/server.js'
 import { normalizeDashboardView, normalizeDisplayMode, resolveDisplayMode } from '../utils/displayMode.js'
 import { getPlaybackElapsedMs, resolvePlaybackCursor } from '../utils/playback.js'
 import { getMikusAssetUrl, isMikusThemeEnabled, normalizeThemeOptions, setMikusThemeClass } from '../utils/themeOptions.js'
@@ -647,6 +658,8 @@ const filteredServers = computed(() => {
   if (currentFilter.value === 'unknown') return servers.value.filter(s => !s.region)
   return servers.value.filter(s => (s.region || 'xx').toLowerCase() === currentFilter.value)
 })
+
+const billingTraffic = computed(() => getBillingPeriodTraffic(filteredServers.value))
 
 const groupedServers = computed(() => {
   const groups = {}
