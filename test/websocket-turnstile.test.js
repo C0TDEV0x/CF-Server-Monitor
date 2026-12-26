@@ -8,7 +8,7 @@ import { generateToken } from '../src/middleware/auth.js';
 const JWT_SECRET = 'local-test-jwt-secret-not-a-production-credential';
 const bundled = await build({
   entryPoints: ['src/index.js'], bundle: true, write: false, format: 'esm',
-  platform: 'neutral', conditions: ['workerd', 'worker', 'browser'],
+  platform: 'neutral', conditions: ['workerd', 'worker', 'browser'], mainFields: ['module', 'main'],
   external: ['node:*', 'cloudflare:*']
 });
 
